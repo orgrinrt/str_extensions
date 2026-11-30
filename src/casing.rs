@@ -2,8 +2,8 @@
 //!
 //! A case is two answers: what goes between two words, and whether a word starts with a
 //! capital. Both are known where the call is written, so a case is a type and the answers
-//! are its constants. The allocating conversions, the lending one and the slug all read them
-//! from here, which is what keeps `_` meaning snake case in one place.
+//! are its constants. The lending conversion reads both from here, and the allocating ones
+//! and the slug read the separator, which is what keeps `_` meaning snake case in one place.
 //!
 //! Neither std nor alloc.
 

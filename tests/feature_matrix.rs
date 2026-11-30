@@ -507,8 +507,9 @@ const TEXT_ONLY: &str = "no_std,slug,edit_distance";
 
 #[test]
 fn the_slug_and_the_edit_distance_build_with_neither_std_nor_alloc() {
-    // Under this selection the crate is `no_std` and declares no `alloc`, so a path through
-    // either would not resolve: the build is the proof, not a reading of the source.
+    // The crate is `no_std` whatever is on, and under each of these declares no `alloc`, so a
+    // path through either would not resolve: the build is the proof, not a reading of the
+    // source. With or without the `no_std` feature, which only reaches word_bounds.
     for selection in [TEXT_ONLY, "no_std,slug", "no_std,edit_distance", "slug", "edit_distance"] {
         let (ok, err) = check(selection);
         assert!(ok, "{selection} builds:\n{err}");

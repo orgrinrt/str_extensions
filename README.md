@@ -50,9 +50,9 @@ That block is `ignore` because a doctest compiles under whichever selection `car
 
 ## Features
 
-Segmentation is `word_bounds`, and `use_regex`, `use_fancy_regex`, `optimize_for_cpu` and `optimize_for_memory` are forwarded to it, with `Charwalk` the default implementation regardless of which are compiled in. Each flag under `full_building` selects its own method, so a build asking for `append` alone gets `append` alone.
+Segmentation is `word_bounds`, which every case conversion turns on through `words`. `use_regex` and `use_fancy_regex` turn it on and pick its backend, and `optimize_for_cpu` and `optimize_for_memory` are passed to it where it's on, with `Charwalk` the default implementation regardless of which are compiled in. Each flag under `full_building` selects its own method, so a build asking for `append` alone gets `append` alone.
 
-`no_std` gives the same methods against `alloc`, and `no_alloc` implies it and adds `write_case`, which writes the converted text into storage the caller lends and allocates nothing, while keeping the allocating conversions. `no_std` can't be combined with `use_regex` or `use_fancy_regex`, because their backends need std, and the build refuses that and doesn't quietly swap in the character walker, which would give different words from the same input. `use_regex` is in the default set, so a `no_std` consumer turns the defaults off, and if the refusal shows up unasked, a sibling crate enabled a feature, and `cargo tree -e features` says which.
+The crate is `no_std` whatever the features, and the methods that hand back something owned take it from `alloc`. `no_std` carries the same to `word_bounds`, and `no_alloc` implies it and adds `write_case`, which writes the converted text into storage the caller lends and allocates nothing, while keeping the allocating conversions. `no_std` can't be combined with `use_regex` or `use_fancy_regex`, because their backends need std, and the build refuses that and doesn't quietly swap in the character walker, which would give different words from the same input. `use_regex` is in the default set, so a `no_std` consumer turns the defaults off, and if the refusal shows up unasked, a sibling crate enabled a feature, and `cargo tree -e features` says which.
 
 ```bash
 cargo add str_extensions --no-default-features --features no_std,full_format

@@ -6,9 +6,10 @@
 //! near-miss matcher asks, where `dsik` is one from `disk`.
 //!
 //! The work is three rows of a band around the diagonal, lent by the caller. Asked for
-//! [`within`] a bound, the band is as wide as the bound allows and a pair further apart is
-//! found to be without being measured; asked for the [`distance`] itself, the band covers the
-//! whole table. [`rows_for`] says how many cells either takes, and is a `const fn`, so a
+//! [`within`] a bound, the band is as wide as the bound allows, so the work grows with the
+//! bound and not with the length of the other text, and a pair whose lengths differ by more
+//! than the bound is answered without any; asked for the [`distance`] itself, the band covers
+//! the whole table. [`rows_for`] says how many cells either takes, and is a `const fn`, so a
 //! fixed array sizes itself with it. Neither std nor alloc.
 
 use notko::lend::{Exhausted, Lend};

@@ -62,9 +62,9 @@ as_cow = []
 into_arc = []
 to_arc = []
 # allocation
-# `no_std` swaps std for alloc throughout, here and in word_bounds. The methods that return
-# something owned need alloc and std is what they happened to be written against; the slug
-# and the edit distance need neither, and with only those on nothing links alloc at all.
+# The crate is `no_std` whatever is on; `no_std` carries that to word_bounds, which takes std
+# for its regex backends otherwise. The methods that return something owned take alloc; the
+# slug and the edit distance need neither, and with only those on nothing links either.
 no_std = ["word_bounds?/no_std"]
 # `no_alloc` adds `write_case`, which writes the converted text into storage the caller
 # lends. It does not take the allocating conversions away.

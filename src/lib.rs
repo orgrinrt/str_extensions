@@ -1,5 +1,7 @@
 #![doc = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/", "README.md"))]
-#![cfg_attr(feature = "no_std", no_std)]
+// `no_std` always: nothing here needs std, and what needs `alloc` names it below. The
+// `no_std` feature only carries the same to word_bounds, whose regex backends do need std.
+#![no_std]
 
 // A refusal for `no_std` with a regex backend lived here and could never fire: cargo builds
 // dependencies first, so word_bounds refuses while this crate has not been compiled at all.
