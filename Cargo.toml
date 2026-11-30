@@ -2,7 +2,7 @@
 name = "str_extensions"
 version = "0.0.2"
 edition = "2021"
-description = "Useful extension methods for strings in Rust, configurable by feature flags to minimise its footprint."
+description = "String extensions for Rust: case conversions, a slug and an edit distance, each behind a feature flag, the slug and the distance with neither std nor alloc."
 license = "MPL-2.0"
 readme = "README.md"
 keywords = ["string", "format", "case", "snake", "camel"]

@@ -118,7 +118,7 @@ fn a_first_word_longer_than_the_limit_is_cut_at_the_limit() {
 
 #[test]
 fn the_prefix_goes_in_front_of_a_slug_that_would_not_start_with_a_letter() {
-    let t = Prefix::new("t_").expect("a prefix starting with a letter");
+    let t = Prefix::new("t").expect("a prefix starting with a letter");
     let slug = Slug::<Snake, _>::new(NoTable, 64, Maybe::Is(t)).unwrap();
     let mut out = [0u8; 64];
 
@@ -135,25 +135,25 @@ fn without_a_prefix_a_slug_may_start_with_a_digit() {
 
 #[test]
 fn the_prefix_counts_toward_the_limit() {
-    let t = Prefix::new("t_").unwrap();
+    let t = Prefix::new("t").unwrap();
     let slug = Slug::<Snake, _>::new(NoTable, 6, Maybe::Is(t)).unwrap();
     let mut out = [0u8; 64];
     assert_eq!(slug.write("123 456", &mut out).unwrap(), "t_123");
 }
 
 #[test]
-fn a_prefix_has_to_be_a_slug_that_starts_with_a_letter() {
-    for bad in ["", "_t", "T_", "1_", "t 1", "tä_"] {
+fn a_prefix_is_one_word_that_starts_with_a_letter() {
+    for bad in ["", "_t", "T", "1t", "t 1", "tä", "t_", "id-", "t__"] {
         assert!(Prefix::new(bad).isnt(), "{bad:?} is not a prefix");
     }
-    for good in ["t_", "t", "id-", "x1_"] {
+    for good in ["t", "id", "x1"] {
         assert!(Prefix::new(good).is(), "{good:?} is a prefix");
     }
 }
 
 #[test]
-fn a_limit_the_prefix_and_one_character_do_not_fit_in_is_refused() {
-    let t = Prefix::new("t_").unwrap();
+fn a_limit_the_prefix_its_separator_and_one_character_do_not_fit_in_is_refused() {
+    let t = Prefix::new("t").unwrap();
     assert!(Slug::<Snake, _>::new(NoTable, 2, Maybe::Is(t)).isnt());
     assert!(Slug::<Snake, _>::new(NoTable, 3, Maybe::Is(t)).is());
     assert!(Slug::<Snake, _>::new(NoTable, 0, Maybe::Isnt).isnt());
@@ -168,7 +168,7 @@ fn a_text_with_nothing_to_slug_is_refused() {
     }
 
     // A prefix does not make an empty slug into one.
-    let t = Prefix::new("t_").unwrap();
+    let t = Prefix::new("t").unwrap();
     let prefixed = Slug::<Snake, _>::new(NoTable, 64, Maybe::Is(t)).unwrap();
     assert_eq!(refusal(&prefixed, "..."), Refused::Empty);
 }
@@ -200,26 +200,102 @@ fn a_lend_at_least_the_limit_is_never_exhausted() {
 }
 
 #[test]
-fn an_ascii_title_slugs_to_what_a_registry_id_rule_drafts_today() {
-    // What the id rule this was written for gives on titles of the shape it is handed:
-    // ASCII prose, lowercase, underscores, cut at a word at 60, `t_` in front of a digit.
-    let t = Prefix::new("t_").unwrap();
+fn an_ascii_title_at_sixty_with_a_prefix_is_an_identifier() {
+    // Titles of the shape an identifier is made from: ASCII prose, cut at a word at 60, a
+    // prefix in front of a digit, punctuation and hyphens inside folded to one separator.
+    let t = Prefix::new("t").unwrap();
     let slug = Slug::<Snake, _>::new(NoTable, 60, Maybe::Is(t)).unwrap();
     let mut out = [0u8; 64];
     for (title, id) in [
         (
-            "Hierarchical namespaced ids for tickets and registry rows",
-            "hierarchical_namespaced_ids_for_tickets_and_registry_rows",
+            "Shared caches for compiled shaders and font atlases",
+            "shared_caches_for_compiled_shaders_and_font_atlases",
         ),
-        ("idea: the stand-up reads the trunk", "idea_the_stand_up_reads_the_trunk"),
-        ("3 tests time out on dev", "t_3_tests_time_out_on_dev"),
+        ("note: the read-only mount drops writes", "note_the_read_only_mount_drops_writes"),
+        ("3 workers stall on start", "t_3_workers_stall_on_start"),
         (
-            "stand-up reads the trunk 'name' out of a brief that says '(trunk name, whether it is",
-            "stand_up_reads_the_trunk_name_out_of_a_brief_that_says_trunk",
+            "parser takes the word 'value' out of a line that says '(key value, unless it is",
+            "parser_takes_the_word_value_out_of_a_line_that_says_key",
         ),
     ] {
         assert_eq!(slug.write(title, &mut out).unwrap(), id, "{title:?}");
+        assert!(id.len() <= 60, "{id:?} is within the limit");
     }
+}
+
+#[test]
+fn a_prefixed_slug_stays_in_its_case() {
+    // The slug writes the separator after the prefix, so kebab case stays kebab.
+    let t = Prefix::new("t").unwrap();
+    let slug = Slug::<Kebab, _>::new(NoTable, 64, Maybe::Is(t)).unwrap();
+    let mut out = [0u8; 64];
+    assert_eq!(slug.write("2 tests", &mut out).unwrap(), "t-2-tests");
+
+    let snake = Slug::<Snake, _>::new(NoTable, 64, Maybe::Is(t)).unwrap();
+    assert_eq!(snake.write("2 tests", &mut out).unwrap(), "t_2_tests");
+}
+
+#[test]
+fn a_combining_mark_separates_unless_the_table_drops_it() {
+    // `İ` lowercases to `i` and U+0307, and decomposed text carries its accents as marks of
+    // their own. With no entry a mark is a character a slug cannot hold, so it separates.
+    assert_eq!(snake("İstanbul", 64), "i_stanbul");
+    assert_eq!(snake("re\u{301}sume\u{301}", 64), "re_sume");
+
+    // An entry writing nothing drops the mark, and the word stays whole.
+    let marks = Table::new(&[('\u{307}', ""), ('\u{301}', "")]);
+    let slug = Slug::<Snake, _>::new(marks, 64, Maybe::Isnt).unwrap();
+    let mut out = [0u8; 64];
+    assert_eq!(slug.write("İstanbul", &mut out).unwrap(), "istanbul");
+    assert_eq!(slug.write("re\u{301}sume\u{301}", &mut out).unwrap(), "resume");
+}
+
+/// A case whose separator a slug could not be told from.
+struct Lettered;
+
+impl str_extensions::casing::Casing for Lettered {
+    const SEPARATOR: Option<char> = Some('x');
+    const CAPITALISES_FIRST: bool = false;
+    const CAPITALISES_REST: bool = false;
+}
+
+impl str_extensions::casing::Separated for Lettered {
+    const BETWEEN: char = 'x';
+}
+
+/// A case whose two answers about its separator disagree.
+struct Disagreeing;
+
+impl str_extensions::casing::Casing for Disagreeing {
+    const SEPARATOR: Option<char> = Some('-');
+    const CAPITALISES_FIRST: bool = false;
+    const CAPITALISES_REST: bool = false;
+}
+
+impl str_extensions::casing::Separated for Disagreeing {
+    const BETWEEN: char = '_';
+}
+
+/// A case whose separator is not ASCII.
+struct Wide;
+
+impl str_extensions::casing::Casing for Wide {
+    const SEPARATOR: Option<char> = Some('·');
+    const CAPITALISES_FIRST: bool = false;
+    const CAPITALISES_REST: bool = false;
+}
+
+impl str_extensions::casing::Separated for Wide {
+    const BETWEEN: char = '·';
+}
+
+#[test]
+fn a_case_whose_separator_could_not_be_told_apart_is_refused() {
+    assert!(Slug::<Lettered, _>::new(NoTable, 64, Maybe::Isnt).isnt(), "a letter separates nothing");
+    assert!(Slug::<Disagreeing, _>::new(NoTable, 64, Maybe::Isnt).isnt(), "two separators");
+    assert!(Slug::<Wide, _>::new(NoTable, 64, Maybe::Isnt).isnt(), "not ASCII");
+    // The control.
+    assert!(Slug::<Snake, _>::new(NoTable, 64, Maybe::Isnt).is());
 }
 
 #[test]
@@ -227,7 +303,7 @@ fn the_readme_example_says_what_it_does() {
     // The README's block is `ignore`, since a doctest cannot say which features it needs, so
     // its assertions are carried here.
     let table = Table::new(&[('ä', "a"), ('ö', "o")]);
-    let id = Slug::<Snake, _>::new(table, 60, Prefix::new("t_")).unwrap();
+    let id = Slug::<Snake, _>::new(table, 60, Prefix::new("t")).unwrap();
     let mut out = [0u8; 60];
 
     assert_eq!(id.write("Käyttäjän asetukset", &mut out).unwrap(), "kayttajan_asetukset");

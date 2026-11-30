@@ -16,12 +16,20 @@ use notko::maybe::Maybe;
 use notko::outcome::Outcome;
 
 /// The cells a band of `bound` takes: three rows of `2 * bound + 1`.
+///
+/// Saturates rather than wrapping, so a bound too large to size answers `usize::MAX`, which
+/// no lend holds. A bound past the longer text's length needs no more than that length:
+/// [`within`] clamps it first, so `rows_for(n.max(m))` is always enough.
 pub const fn rows_for(bound: usize) -> usize {
-    3 * (2 * bound + 1)
+    bound.saturating_mul(2).saturating_add(1).saturating_mul(3)
 }
 
 /// The distance between `a` and `b`, in rows of at least [`rows_for`] the longer one's
 /// length in characters.
+///
+/// That is about twice the cells a plain three-row table over the shorter text takes, the
+/// price of one band serving both this and [`within`]. Where a bound is known, `within` with
+/// it takes only what the bound needs.
 ///
 /// ```
 /// use str_extensions::distance::{distance, rows_for};
@@ -44,7 +52,8 @@ where
 }
 
 /// The distance between `a` and `b` where it is at most `bound`, and `Isnt` where it is
-/// more, in rows of at least [`rows_for`] the bound.
+/// more, in rows of at least [`rows_for`] the bound, or the longer text's length in
+/// characters where that is less.
 ///
 /// ```
 /// use str_extensions::distance::{rows_for, within};
@@ -72,6 +81,9 @@ where
 /// also where every value is capped: nothing past the bound is told apart from anything
 /// else past it, which is what the answer needs and what keeps the sums from overflowing.
 fn band(a: &str, b: &str, n: usize, m: usize, bound: usize, rows: &mut [usize]) -> Outcome<Maybe<usize>, Exhausted> {
+    // The distance never exceeds the longer length, so a bound past it is that length: the
+    // answer is the same and the band no wider than the table.
+    let bound = bound.min(n.max(m));
     let wanted = rows_for(bound);
     if rows.len() < wanted {
         return Outcome::Err(Exhausted {

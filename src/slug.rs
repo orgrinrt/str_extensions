@@ -23,6 +23,11 @@ use notko::outcome::Outcome;
 use crate::casing::Separated;
 
 /// What a character is written as in a slug, where it is not an ASCII letter or digit.
+///
+/// A character with no entry separates, and that includes a combining mark: decomposed text
+/// such as `e` followed by U+0301, and what lowercasing makes of some letters, `İ` becoming
+/// `i` and U+0307. An entry writing nothing drops its character, so a table that maps the
+/// marks it expects to `""` keeps those words whole.
 pub trait Transliteration {
     /// What `c` is written as, or `Isnt` where it has no entry and separates.
     ///
@@ -72,8 +77,10 @@ impl Transliteration for Table<'_> {
 
 /// What goes in front of a slug that would not start with a letter.
 ///
-/// Itself a slug that starts with one: ASCII lowercase letters, digits, `_` and `-`, and a
-/// letter first, so a prefixed slug starts with a letter by construction.
+/// One word: ASCII lowercase letters and digits, a letter first, so a prefixed slug starts
+/// with a letter by construction. The slug writes its own separator after it, so `t` in
+/// front of `2 tests` is `t_2_tests` in snake case and `t-2-tests` in kebab, and a prefix
+/// cannot take a slug out of its case.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Prefix<'p> {
     text: &'p str,
@@ -81,7 +88,7 @@ pub struct Prefix<'p> {
 
 impl<'p> Prefix<'p> {
     /// `text` as a prefix, or `Isnt` where it does not start with an ASCII lowercase letter
-    /// or holds anything but those, digits, `_` and `-`.
+    /// or holds anything but those and digits.
     pub const fn new(text: &'p str) -> Maybe<Self> {
         let bytes = text.as_bytes();
         if bytes.is_empty() || !bytes[0].is_ascii_lowercase() {
@@ -90,7 +97,7 @@ impl<'p> Prefix<'p> {
         let mut i = 1;
         while i < bytes.len() {
             let b = bytes[i];
-            if !(b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-') {
+            if !(b.is_ascii_lowercase() || b.is_ascii_digit()) {
                 return Maybe::Isnt;
             }
             i += 1;
@@ -122,7 +129,7 @@ pub enum Refused {
 /// use str_extensions::slug::{NoTable, Prefix, Slug};
 /// use str_extensions::Maybe;
 ///
-/// let id = Slug::<Snake, _>::new(NoTable, 60, Prefix::new("t_")).unwrap();
+/// let id = Slug::<Snake, _>::new(NoTable, 60, Prefix::new("t")).unwrap();
 /// let mut out = [0u8; 60];
 ///
 /// assert_eq!(id.write("Hello, World!", &mut out).unwrap(), "hello_world");
@@ -137,15 +144,23 @@ pub struct Slug<'p, C: Separated, T: Transliteration> {
 }
 
 impl<'p, C: Separated, T: Transliteration> Slug<'p, C, T> {
-    /// A slug of at most `limit` bytes, or `Isnt` where the prefix and one character after
-    /// it do not fit in that.
+    /// A slug of at most `limit` bytes, or `Isnt` where the prefix, its separator and one
+    /// character after them do not fit in that.
+    ///
+    /// Also `Isnt` for a case whose separator could not be told from the slug it separates:
+    /// one outside ASCII, which would be cut to a byte that is not a character, one that is a
+    /// letter or a digit, or one its [`Casing`](crate::casing::Casing) side says otherwise.
     pub const fn new(table: T, limit: usize, prefix: Maybe<Prefix<'p>>) -> Maybe<Self> {
         let least = match prefix {
-            Maybe::Is(p) => p.text.len() + 1,
+            Maybe::Is(p) => p.text.len() + 2,
             Maybe::Isnt => 1,
         };
-        // A separator outside ASCII would be cut to a byte that is not one.
-        if limit < least || !C::BETWEEN.is_ascii() {
+        let between = C::BETWEEN;
+        let agrees = match C::SEPARATOR {
+            Some(s) => s == between,
+            None => false,
+        };
+        if limit < least || !between.is_ascii() || between.is_ascii_alphanumeric() || !agrees {
             // `T` may own something with a destructor, and a `const fn` cannot drop it.
             core::mem::forget(table);
             return Maybe::Isnt;
@@ -255,11 +270,15 @@ impl Writer<'_, '_> {
 
         if self.used == 0 && !byte.is_ascii_lowercase() {
             if let Maybe::Is(p) = self.prefix {
-                // `Slug::new` made sure the prefix and one character fit in the limit.
+                // `Slug::new` made sure the prefix, its separator and one character fit in
+                // the limit.
                 for &b in p.text.as_bytes() {
                     if let Some(e) = self.put(b) {
                         return Step::Short(e);
                     }
+                }
+                if let Some(e) = self.put(self.between) {
+                    return Step::Short(e);
                 }
             }
         }

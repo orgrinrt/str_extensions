@@ -108,7 +108,9 @@ fn within_a_bound_answers_the_distance_or_says_it_is_further() {
     for a in WORDS {
         for b in WORDS {
             let d = oracle(a, b);
-            for bound in 0..=4 {
+            // Past both lengths, where the band stops growing with the bound.
+            let longest = a.chars().count().max(b.chars().count());
+            for bound in 0..=longest + 2 {
                 let got = bounded(a, b, bound);
                 if d <= bound {
                     assert!(got == Maybe::Is(d), "{a:?} {b:?} at {bound}: wanted {d}");
@@ -158,6 +160,28 @@ fn rows_too_few_are_refused_with_both_numbers() {
 
     let mut short = [0usize; 2];
     assert!(distance("ab", "ba", &mut short).is_err());
+}
+
+#[test]
+fn a_bound_past_both_lengths_needs_only_what_the_lengths_do() {
+    // The distance is never more than the longer length, so a bound past it answers the
+    // same and needs no wider a band.
+    let mut rows = [0usize; rows_for(2)];
+    assert!(within("ab", "ba", 100, &mut rows).unwrap() == Maybe::Is(1));
+    assert!(within("ab", "cd", 100, &mut rows).unwrap() == Maybe::Is(2));
+    assert!(within("", "", 100, &mut rows).unwrap() == Maybe::Is(0));
+}
+
+#[test]
+fn the_largest_bound_answers_rather_than_overflowing() {
+    // A caller with no bound in mind passes the largest there is. Sizing the band from it
+    // overflowed, a panic in a debug build and a wrapped size and an out-of-bounds index in
+    // a release one.
+    let mut rows = [0usize; rows_for(2)];
+    assert!(within("ab", "ba", usize::MAX, &mut rows).unwrap() == Maybe::Is(1));
+    assert!(within("ab", "ba", usize::MAX / 2 + 1, &mut rows).unwrap() == Maybe::Is(1));
+    assert_eq!(rows_for(usize::MAX), usize::MAX, "saturated, so no lend holds it");
+    assert_eq!(rows_for(usize::MAX / 2), usize::MAX);
 }
 
 #[test]

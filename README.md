@@ -77,7 +77,7 @@ use str_extensions::casing::Snake;
 use str_extensions::slug::{Prefix, Slug, Table};
 
 let table = Table::new(&[('ä', "a"), ('ö', "o")]);
-let id = Slug::<Snake, _>::new(table, 60, Prefix::new("t_")).unwrap();
+let id = Slug::<Snake, _>::new(table, 60, Prefix::new("t")).unwrap();
 let mut out = [0u8; 60];
 
 assert_eq!(id.write("Käyttäjän asetukset", &mut out).unwrap(), "kayttajan_asetukset");
@@ -92,7 +92,9 @@ use str_extensions::Maybe;
 
 let mut rows = [0usize; rows_for(1)];
 assert!(within("dsik", "disk", 1, &mut rows).unwrap() == Maybe::Is(1));
-``` `cargo run --example case_conversions` converts one input in all six cases, and `no_allocator_at_all` is a code generator with no allocator anywhere, using `word_bounds`, this crate's sink and notko's lending contract.
+```
+
+`cargo run --example case_conversions` converts one input in all six cases, and `no_allocator_at_all` is a code generator with no allocator anywhere, using `word_bounds`, this crate's sink and notko's lending contract.
 
 ## License
 
