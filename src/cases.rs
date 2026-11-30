@@ -6,6 +6,22 @@ use word_bounds::impls::charwalk::Charwalk;
 use word_bounds::resolver::WordBoundResolver;
 use word_bounds::rules::DefaultRules;
 
+#[cfg(feature = "to_human_readable")]
+use crate::casing::HumanReadable;
+#[cfg(feature = "to_kebab_case")]
+use crate::casing::Kebab;
+#[cfg(feature = "to_snake_case")]
+use crate::casing::Snake;
+#[cfg(feature = "to_title_case")]
+use crate::casing::Title;
+#[cfg(any(
+    feature = "to_snake_case",
+    feature = "to_kebab_case",
+    feature = "to_human_readable",
+    feature = "to_title_case"
+))]
+use crate::casing::Casing;
+
 #[cfg(any(
     feature = "to_snake_case",
     feature = "to_camel_case",
@@ -39,10 +55,26 @@ fn capitalised(word: &str) -> String {
 #[cfg(any(
     feature = "to_snake_case",
     feature = "to_kebab_case",
+    feature = "to_human_readable",
+    feature = "to_title_case"
+))]
+/// The separator of the case `C` as a string, written into `buf`, or nothing.
+fn separator_of<C: Casing>(buf: &mut [u8; 4]) -> &str {
+    match C::SEPARATOR {
+        Some(c) => c.encode_utf8(buf),
+        None => "",
+    }
+}
+
+#[cfg(any(
+    feature = "to_snake_case",
+    feature = "to_kebab_case",
     feature = "to_human_readable"
 ))]
-fn joined_with(input: &str, separator: &str) -> String {
-    words_of(input).join(separator)
+/// The words of `input`, with the separator of the case `C` between each two.
+fn joined_with<C: Casing>(input: &str) -> String {
+    let mut buf = [0u8; 4];
+    words_of(input).join(separator_of::<C>(&mut buf))
 }
 
 pub trait CaseConversions<'a, TOut: AsRef<str>>: AsRef<str> {
@@ -69,7 +101,7 @@ pub trait CaseConversions<'a, TOut: AsRef<str>>: AsRef<str> {
 impl<'a, TIn: AsRef<str>> CaseConversions<'a, Cow<'a, str>> for TIn {
     #[cfg(feature = "to_snake_case")]
     fn to_snake_case(&self) -> Cow<'a, str> {
-        Cow::Owned(joined_with(self.as_ref(), "_"))
+        Cow::Owned(joined_with::<Snake>(self.as_ref()))
     }
 
     #[cfg(feature = "to_camel_case")]
@@ -98,12 +130,12 @@ impl<'a, TIn: AsRef<str>> CaseConversions<'a, Cow<'a, str>> for TIn {
 
     #[cfg(feature = "to_kebab_case")]
     fn to_kebab_case(&self) -> Cow<'a, str> {
-        Cow::Owned(joined_with(self.as_ref(), "-"))
+        Cow::Owned(joined_with::<Kebab>(self.as_ref()))
     }
 
     #[cfg(feature = "to_human_readable")]
     fn to_human_readable(&self) -> Cow<'a, str> {
-        Cow::Owned(joined_with(self.as_ref(), " "))
+        Cow::Owned(joined_with::<HumanReadable>(self.as_ref()))
     }
 
     #[cfg(feature = "to_title_case")]
@@ -112,6 +144,7 @@ impl<'a, TIn: AsRef<str>> CaseConversions<'a, Cow<'a, str>> for TIn {
             .iter()
             .map(|word| capitalised(word))
             .collect();
-        Cow::Owned(out.join(" "))
+        let mut buf = [0u8; 4];
+        Cow::Owned(out.join(separator_of::<Title>(&mut buf)))
     }
 }

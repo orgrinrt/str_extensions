@@ -11,7 +11,8 @@
 //! cargo run --example no_allocator_at_all --no-default-features --features no_alloc,full_format
 //! ```
 
-use str_extensions::lending::{write_case, Case};
+use str_extensions::casing::{Camel, Casing, HumanReadable, Snake};
+use str_extensions::lending::write_case;
 use str_extensions::{Exhausted, Outcome};
 
 /// What the schema called things, in whatever case it happened to use.
@@ -40,8 +41,8 @@ fn main() {
         // at once would need two buffers, which is the honest cost of not allocating and is
         // what the borrow checker is saying when it refuses.
         print!("{field:<18} ");
-        print!("{:<20} ", one(&mut scratch, field, Case::Snake));
-        print!("{:<20} ", one(&mut scratch, field, Case::Camel));
+        print!("{:<20} ", one::<Snake>(&mut scratch, field));
+        print!("{:<20} ", one::<Camel>(&mut scratch, field));
         println!("{}", shouty(&mut scratch, field));
     }
 
@@ -49,7 +50,7 @@ fn main() {
 
     // Sized for the shortest answer and asked for the longest.
     let mut cramped = [0u8; 8];
-    match write_case("HTTPStatusCode", Case::HumanReadable, &mut cramped) {
+    match write_case::<HumanReadable, _>("HTTPStatusCode", &mut cramped) {
         Outcome::Ok(text) => println!("unexpectedly fitted: {text}"),
         Outcome::Err(Exhausted {
             wanted,
@@ -64,7 +65,7 @@ fn main() {
             assert!(size >= wanted);
             // The length is read before the call, because the call borrows the buffer for
             // as long as the answer lives and the answer is what is being printed.
-            match write_case("HTTPStatusCode", Case::HumanReadable, &mut second_try) {
+            match write_case::<HumanReadable, _>("HTTPStatusCode", &mut second_try) {
                 Outcome::Ok(text) => println!("at {size} bytes: {text}"),
                 Outcome::Err(e) => println!("still short at {size}: wanted {}", e.wanted),
             }
@@ -76,15 +77,15 @@ fn main() {
 ///
 /// Returns an array rather than a `&str`, because a `&str` would keep the scratch buffer
 /// borrowed and the point here is to print three answers on one line.
-fn one(scratch: &mut [u8; 64], input: &str, case: Case) -> Shown {
-    let text = write_case(input, case, scratch.as_mut_slice())
+fn one<C: Casing>(scratch: &mut [u8; 64], input: &str) -> Shown {
+    let text = write_case::<C, _>(input, scratch.as_mut_slice())
         .expect("64 bytes is enough for a field name");
     Shown::of(text)
 }
 
 /// A snake-case conversion uppercased, which is what a generated constant name looks like.
 fn shouty(scratch: &mut [u8; 64], input: &str) -> Shown {
-    let text = write_case(input, Case::Snake, scratch.as_mut_slice())
+    let text = write_case::<Snake, _>(input, scratch.as_mut_slice())
         .expect("64 bytes is enough for a field name");
 
     // Uppercasing ASCII in place, since the answer is already in a buffer that is ours.

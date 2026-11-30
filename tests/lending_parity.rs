@@ -10,8 +10,20 @@
 
 #![cfg(feature = "no_alloc")]
 
-use str_extensions::lending::{write_case, Case};
+use str_extensions::casing::{Camel, Casing, HumanReadable, Kebab, Pascal, Snake, Title};
+use str_extensions::lending::write_case;
 use str_extensions::prelude::*;
+
+/// A case as a value, so the suite can loop over all six.
+#[derive(Debug, Clone, Copy)]
+enum Case {
+    Snake,
+    Camel,
+    Pascal,
+    Kebab,
+    HumanReadable,
+    Title,
+}
 
 /// The allocating conversion for one case.
 fn via_alloc(input: &str, case: Case) -> String {
@@ -26,11 +38,11 @@ fn via_alloc(input: &str, case: Case) -> String {
     out.into_owned()
 }
 
-/// The lending conversion for one case, copied out so it can be compared.
-fn via_lending(input: &str, case: Case) -> String {
+/// The lending conversion for the case `C`, copied out so it can be compared.
+fn lend<C: Casing>(input: &str, case: Case) -> String {
     // Generous, so nothing here is testing the refusal path by accident.
     let mut out = [0u8; 512];
-    write_case(input, case, &mut out)
+    write_case::<C, _>(input, &mut out)
         .unwrap_or_else(|e| {
             panic!(
                 "{input:?} at {case:?} did not fit: wanted {}, had {}",
@@ -38,6 +50,18 @@ fn via_lending(input: &str, case: Case) -> String {
             )
         })
         .to_string()
+}
+
+/// The lending conversion for one case.
+fn via_lending(input: &str, case: Case) -> String {
+    match case {
+        Case::Snake => lend::<Snake>(input, case),
+        Case::Camel => lend::<Camel>(input, case),
+        Case::Pascal => lend::<Pascal>(input, case),
+        Case::Kebab => lend::<Kebab>(input, case),
+        Case::HumanReadable => lend::<HumanReadable>(input, case),
+        Case::Title => lend::<Title>(input, case),
+    }
 }
 
 const ALL_CASES: &[Case] = &[
@@ -210,7 +234,7 @@ fn an_input_with_no_words_at_all_writes_nothing() {
 #[test]
 fn a_lend_too_small_refuses_with_both_numbers() {
     let mut out = [0u8; 4];
-    let refused = write_case("someHTTPRequest", Case::Snake, &mut out).unwrap_err();
+    let refused = write_case::<Snake, _>("someHTTPRequest", &mut out).unwrap_err();
 
     assert_eq!(refused.had, 4, "it reports what it was given");
     assert!(
@@ -233,10 +257,10 @@ fn a_lend_of_exactly_the_right_size_is_enough() {
     let expected = "some_http_request";
     let mut out = vec![0u8; expected.len()];
     assert_eq!(
-        write_case("someHTTPRequest", Case::Snake, out.as_mut_slice()).unwrap(),
+        write_case::<Snake, _>("someHTTPRequest", out.as_mut_slice()).unwrap(),
         expected
     );
 
     let mut one_short = vec![0u8; expected.len() - 1];
-    assert!(write_case("someHTTPRequest", Case::Snake, one_short.as_mut_slice()).is_err());
+    assert!(write_case::<Snake, _>("someHTTPRequest", one_short.as_mut_slice()).is_err());
 }
