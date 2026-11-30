@@ -135,32 +135,67 @@ pub enum Refused {
 /// assert_eq!(id.write("Hello, World!", &mut out).unwrap(), "hello_world");
 /// assert_eq!(id.write("2 tests time out", &mut out).unwrap(), "t_2_tests_time_out");
 /// ```
-#[derive(Debug, Clone, Copy)]
 pub struct Slug<'p, C: Separated, T: Transliteration> {
     table: T,
     limit: usize,
     prefix: Maybe<Prefix<'p>>,
-    case: PhantomData<C>,
+    // `fn() -> C` rather than `C`, so the case is a parameter and not something held: the
+    // slug is `Copy`, `Send` and `Sync` by its table alone, whatever the case type derives.
+    case: PhantomData<fn() -> C>,
+}
+
+// By hand, so the case type, which is only a parameter, adds no bound.
+impl<C: Separated, T: Transliteration + Clone> Clone for Slug<'_, C, T> {
+    fn clone(&self) -> Self {
+        Self {
+            table: self.table.clone(),
+            limit: self.limit,
+            prefix: self.prefix,
+            case: PhantomData,
+        }
+    }
+}
+
+impl<C: Separated, T: Transliteration + Copy> Copy for Slug<'_, C, T> {}
+
+impl<C: Separated, T: Transliteration + core::fmt::Debug> core::fmt::Debug for Slug<'_, C, T> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Slug")
+            .field("case", &core::any::type_name::<C>())
+            .field("table", &self.table)
+            .field("limit", &self.limit)
+            .field("prefix", &self.prefix.as_ref().map_or("", |p| p.text))
+            .finish()
+    }
+}
+
+/// The separator of the case `C` as the byte a slug writes, settled when the slug is built.
+struct Between<C>(PhantomData<C>);
+
+impl<C: Separated> Between<C> {
+    const BYTE: u8 = match C::SEPARATOR {
+        Some(c) if c.is_ascii() && !c.is_ascii_alphanumeric() => c as u8,
+        _ => panic!(
+            "a slug's case separates its words with one ASCII character that is not a letter \
+             or a digit, and this case's `Casing::SEPARATOR` is not one"
+        ),
+    };
 }
 
 impl<'p, C: Separated, T: Transliteration> Slug<'p, C, T> {
     /// A slug of at most `limit` bytes, or `Isnt` where the prefix, its separator and one
     /// character after them do not fit in that.
     ///
-    /// Also `Isnt` for a case whose separator could not be told from the slug it separates:
-    /// one outside ASCII, which would be cut to a byte that is not a character, one that is a
-    /// letter or a digit, or one its [`Casing`](crate::casing::Casing) side says otherwise.
+    /// A case whose separator a slug could not be told from, one missing, outside ASCII, or a
+    /// letter or a digit, does not build.
     pub const fn new(table: T, limit: usize, prefix: Maybe<Prefix<'p>>) -> Maybe<Self> {
+        // Named here so a case that cannot separate a slug fails the build at this call.
+        let _ = Between::<C>::BYTE;
         let least = match prefix {
             Maybe::Is(p) => p.text.len() + 2,
             Maybe::Isnt => 1,
         };
-        let between = C::BETWEEN;
-        let agrees = match C::SEPARATOR {
-            Some(s) => s == between,
-            None => false,
-        };
-        if limit < least || !between.is_ascii() || between.is_ascii_alphanumeric() || !agrees {
+        if limit < least {
             // `T` may own something with a destructor, and a `const fn` cannot drop it.
             core::mem::forget(table);
             return Maybe::Isnt;
@@ -174,6 +209,10 @@ impl<'p, C: Separated, T: Transliteration> Slug<'p, C, T> {
     }
 
     /// Writes the slug of `text` into `out`, and returns it borrowed from there.
+    ///
+    /// A lend of `limit` bytes is never too small. A shorter one can be refused with
+    /// `Exhausted` even where the slug cut to its length would fit, since the cut is at the
+    /// limit and not at the lend.
     pub fn write<'o, L>(&self, text: &str, out: &'o mut L) -> Outcome<&'o str, Refused>
     where
         L: Lend<u8> + ?Sized,
@@ -184,7 +223,7 @@ impl<'p, C: Separated, T: Transliteration> Slug<'p, C, T> {
             limit: self.limit,
             owed: false,
             word_end: 0,
-            between: C::BETWEEN as u8,
+            between: Between::<C>::BYTE,
             prefix: self.prefix,
         };
 
@@ -219,9 +258,9 @@ impl<'p, C: Separated, T: Transliteration> Slug<'p, C, T> {
             return Outcome::Err(Refused::Empty);
         }
         let used = writer.used;
-        // Every byte written is ASCII: a letter or digit tested as one, a separator that
-        // `Separated` declares and the prefix `Prefix::new` checked. A failure here would be
-        // a broken invariant, never a refusal to report.
+        // Every byte written is ASCII: a letter or digit tested as one, the separator
+        // `Between` checked when the slug was built, and the prefix `Prefix::new` checked. A
+        // failure here would be a broken invariant, never a refusal to report.
         match core::str::from_utf8(&writer.slots[..used]) {
             Ok(slug) => Outcome::Ok(slug),
             Err(e) => unreachable!("a slug wrote a byte that is not ASCII: {e}"),

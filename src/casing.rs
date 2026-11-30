@@ -29,10 +29,11 @@ pub trait Casing {
 
 /// A case of lowercase words with one separator between each two, which is the shape a slug
 /// is written in.
-pub trait Separated: Casing {
-    /// What goes between two words.
-    const BETWEEN: char;
-}
+///
+/// The separator is [`Casing::SEPARATOR`], said once. A slug writes it as one byte, so a
+/// slug over a case whose separator is missing, outside ASCII, or a letter or digit does not
+/// build.
+pub trait Separated: Casing {}
 
 /// What the cases written as prose put between their words.
 const SPACE: char = ' ';
@@ -61,22 +62,18 @@ pub struct HumanReadable;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Title;
 
-impl Separated for Snake {
-    const BETWEEN: char = '_';
-}
+impl Separated for Snake {}
 
-impl Separated for Kebab {
-    const BETWEEN: char = '-';
-}
+impl Separated for Kebab {}
 
 impl Casing for Snake {
-    const SEPARATOR: Option<char> = Some(<Self as Separated>::BETWEEN);
+    const SEPARATOR: Option<char> = Some('_');
     const CAPITALISES_FIRST: bool = false;
     const CAPITALISES_REST: bool = false;
 }
 
 impl Casing for Kebab {
-    const SEPARATOR: Option<char> = Some(<Self as Separated>::BETWEEN);
+    const SEPARATOR: Option<char> = Some('-');
     const CAPITALISES_FIRST: bool = false;
     const CAPITALISES_REST: bool = false;
 }

@@ -615,3 +615,55 @@ fn the_slug_and_distance_suites_actually_run() {
         assert!(ran >= least, "the {suite} suite ran {ran} cases, where it has at least {least}");
     }
 }
+
+/// A consumer defining its own case with `separator` and building a slug over it.
+fn own_case_slug(name: &str, separator: &str) -> (bool, String) {
+    consumer_compiles(
+        name,
+        "slug",
+        &format!(
+            r#"    struct Own;
+    impl str_extensions::casing::Casing for Own {{
+        const SEPARATOR: Option<char> = {separator};
+        const CAPITALISES_FIRST: bool = false;
+        const CAPITALISES_REST: bool = false;
+    }}
+    impl str_extensions::casing::Separated for Own {{}}
+    let slug = str_extensions::slug::Slug::<Own, _>::new(
+        str_extensions::slug::NoTable,
+        16,
+        str_extensions::Maybe::Isnt,
+    )
+    .unwrap();
+    let mut out = [0u8; 16];
+    let _ = slug.write("a b", &mut out);"#
+        ),
+    )
+}
+
+#[test]
+fn a_slug_over_a_case_that_cannot_separate_it_does_not_build() {
+    // A letter separates nothing, a separator outside ASCII is not one byte, and a case with
+    // none has nothing to put between words. Settled by the type, so refused by the build.
+    for (name, separator) in [
+        ("own_case_letter", "Some('x')"),
+        ("own_case_digit", "Some('7')"),
+        ("own_case_wide", "Some('·')"),
+        ("own_case_none", "None"),
+    ] {
+        let (ok, err) = own_case_slug(name, separator);
+        assert!(!ok, "a slug over a case separated by {separator} must not build");
+        assert!(
+            err.contains("a slug's case separates its words"),
+            "the refusal says why:\n{err}"
+        );
+    }
+}
+
+#[test]
+fn a_slug_over_a_case_of_its_callers_own_builds() {
+    // The control: the refusal above is about the separator, not about a case the crate
+    // did not write.
+    let (ok, err) = own_case_slug("own_case_dot", "Some('.')");
+    assert!(ok, "a case separated by a dot is a slug's case:\n{err}");
+}

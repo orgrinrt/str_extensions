@@ -139,8 +139,65 @@ fn the_rows_a_bound_needs_are_three_bands() {
     assert_eq!(rows_for(2), 15);
     // A caller sizes a fixed array with it, so it is evaluated at compile time.
     const TWO: usize = rows_for(2);
-    let rows = [0usize; TWO];
-    assert_eq!(rows.len(), 15);
+    let _rows: [usize; 15] = [0usize; TWO];
+}
+
+/// Every string over `{a, b, c}` up to `len` long.
+fn every_string(len: usize) -> Vec<String> {
+    let mut all = vec![String::new()];
+    let mut frontier = vec![String::new()];
+    for _ in 0..len {
+        let mut next = Vec::new();
+        for s in &frontier {
+            for c in ['a', 'b', 'c'] {
+                let mut longer = s.clone();
+                longer.push(c);
+                next.push(longer);
+            }
+        }
+        all.extend(next.iter().cloned());
+        frontier = next;
+    }
+    all
+}
+
+#[test]
+fn the_lent_rows_agree_with_the_full_matrix_on_every_short_pair() {
+    // Every pair over three letters up to five long, which reaches every swap, every edge
+    // cell and every cursor position a band of these widths has, rather than the pairs
+    // someone thought of.
+    let words = every_string(5);
+    let mut rows = vec![usize::MAX; rows_for(5)];
+    for a in &words {
+        for b in &words {
+            let d = oracle(a, b);
+            let got = match distance(a, b, rows.as_mut_slice()) {
+                Outcome::Ok(d) => d,
+                Outcome::Err(e) => panic!("{e:?}"),
+            };
+            assert_eq!(got, d, "{a:?} {b:?}");
+        }
+    }
+}
+
+#[test]
+fn within_agrees_with_the_full_matrix_on_every_short_pair_and_bound() {
+    let words = every_string(4);
+    for bound in 0..=6 {
+        // Dirty, so a read of a cell not written first shows.
+        let mut rows = vec![usize::MAX; rows_for(bound)];
+        for a in &words {
+            for b in &words {
+                let d = oracle(a, b);
+                let got = match within(a, b, bound, rows.as_mut_slice()) {
+                    Outcome::Ok(got) => got,
+                    Outcome::Err(e) => panic!("{e:?}"),
+                };
+                let wanted = if d <= bound { Maybe::Is(d) } else { Maybe::Isnt };
+                assert!(got == wanted, "{a:?} {b:?} at {bound}: wanted {d}");
+            }
+        }
+    }
 }
 
 #[test]

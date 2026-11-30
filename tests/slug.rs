@@ -250,52 +250,106 @@ fn a_combining_mark_separates_unless_the_table_drops_it() {
     assert_eq!(slug.write("re\u{301}sume\u{301}", &mut out).unwrap(), "resume");
 }
 
-/// A case whose separator a slug could not be told from.
-struct Lettered;
-
-impl str_extensions::casing::Casing for Lettered {
-    const SEPARATOR: Option<char> = Some('x');
-    const CAPITALISES_FIRST: bool = false;
-    const CAPITALISES_REST: bool = false;
-}
-
-impl str_extensions::casing::Separated for Lettered {
-    const BETWEEN: char = 'x';
-}
-
-/// A case whose two answers about its separator disagree.
-struct Disagreeing;
-
-impl str_extensions::casing::Casing for Disagreeing {
-    const SEPARATOR: Option<char> = Some('-');
-    const CAPITALISES_FIRST: bool = false;
-    const CAPITALISES_REST: bool = false;
-}
-
-impl str_extensions::casing::Separated for Disagreeing {
-    const BETWEEN: char = '_';
-}
-
-/// A case whose separator is not ASCII.
-struct Wide;
-
-impl str_extensions::casing::Casing for Wide {
-    const SEPARATOR: Option<char> = Some('·');
-    const CAPITALISES_FIRST: bool = false;
-    const CAPITALISES_REST: bool = false;
-}
-
-impl str_extensions::casing::Separated for Wide {
-    const BETWEEN: char = '·';
+/// The slug written the plain way, with allocation, as the oracle the writer is checked
+/// against: lowercase, split on anything that is not an ASCII letter or digit, the prefix
+/// in front of a first word that starts with a digit, then whole words up to the limit, or
+/// the first word cut at it.
+fn reference(text: &str, limit: usize, prefix: Option<&str>) -> Option<String> {
+    let lowered = text.to_lowercase();
+    let mut words: Vec<String> = lowered
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect();
+    if words.is_empty() {
+        return None;
+    }
+    let mut prefixed = false;
+    if let Some(p) = prefix {
+        if words[0].as_bytes()[0].is_ascii_digit() {
+            words.insert(0, p.to_string());
+            prefixed = true;
+        }
+    }
+    let mut out = String::new();
+    for (i, word) in words.iter().enumerate() {
+        let separator = usize::from(i > 0);
+        if out.len() + separator + word.len() <= limit {
+            if i > 0 {
+                out.push('_');
+            }
+            out.push_str(word);
+            continue;
+        }
+        // The first word the text gave, after the prefix where there is one, is cut at the
+        // limit when nothing whole fits before it.
+        let first_real = usize::from(prefixed);
+        if i == first_real {
+            if i > 0 {
+                out.push('_');
+            }
+            let room = limit - out.len();
+            out.push_str(&word[..room]);
+        }
+        break;
+    }
+    Some(out)
 }
 
 #[test]
-fn a_case_whose_separator_could_not_be_told_apart_is_refused() {
-    assert!(Slug::<Lettered, _>::new(NoTable, 64, Maybe::Isnt).isnt(), "a letter separates nothing");
-    assert!(Slug::<Disagreeing, _>::new(NoTable, 64, Maybe::Isnt).isnt(), "two separators");
-    assert!(Slug::<Wide, _>::new(NoTable, 64, Maybe::Isnt).isnt(), "not ASCII");
-    // The control.
-    assert!(Slug::<Snake, _>::new(NoTable, 64, Maybe::Isnt).is());
+fn the_writer_agrees_with_the_plain_reference_on_every_short_text() {
+    // Every text over five characters that between them reach each rule (a letter, a digit,
+    // a separator, an uppercase letter and one outside ASCII), up to six long, at every
+    // limit from one to nine, with no prefix and with two.
+    const ALPHABET: [char; 5] = ['a', '1', ' ', 'Z', 'é'];
+    let mut texts = vec![String::new()];
+    let mut frontier = vec![String::new()];
+    for _ in 0..6 {
+        let mut next = Vec::new();
+        for text in &frontier {
+            for c in ALPHABET {
+                let mut longer = text.clone();
+                longer.push(c);
+                next.push(longer);
+            }
+        }
+        texts.extend(next.iter().cloned());
+        frontier = next;
+    }
+
+    let mut out = [0u8; 16];
+    let mut checked = 0usize;
+    for prefix in [None, Some("t"), Some("id")] {
+        for limit in 1..=9 {
+            let maybe_prefix = match prefix {
+                Some(p) => Maybe::Is(Prefix::new(p).unwrap()),
+                None => Maybe::Isnt,
+            };
+            let Maybe::Is(slug) = Slug::<Snake, _>::new(NoTable, limit, maybe_prefix) else {
+                // The prefix, its separator and a character do not fit; refused, and
+                // covered on its own above.
+                continue;
+            };
+            for text in &texts {
+                let got = match slug.write(text, &mut out) {
+                    Outcome::Ok(s) => Some(s.to_string()),
+                    Outcome::Err(Refused::Empty) => None,
+                    Outcome::Err(e) => panic!("{text:?} at {limit}: {e:?}"),
+                };
+                assert_eq!(got, reference(text, limit, prefix), "{text:?} at {limit} with {prefix:?}");
+                if let Some(s) = got {
+                    assert!(s.len() <= limit, "{s:?} is within {limit}");
+                    assert!(
+                        s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'),
+                        "{s:?} holds only what a slug may"
+                    );
+                    assert!(!s.starts_with('_') && !s.ends_with('_') && !s.contains("__"), "{s:?}");
+                }
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 100_000, "the law ran over {checked} cases");
 }
 
 #[test]
