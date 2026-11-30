@@ -2,10 +2,10 @@
 name = "str_extensions"
 version = "0.0.2"
 edition = "2021"
-description = "Useful extension methods for strings in Rust, configurable by feature flags to minimise its footprint."
+description = "String extensions for Rust: case conversions, a slug and an edit distance, each behind a feature flag, the slug and the distance with neither std nor alloc."
 license = "MPL-2.0"
 readme = "README.md"
-keywords = ["string", "format", "case", "snake", "camel"]
+keywords = ["string", "case", "slug", "edit-distance", "no-std"]
 exclude = [".idea/", "target/"]
 categories = ["text-processing", "value-formatting", "development-tools", "gui", "localization"]
 homepage = "https://github.com/orgrinrt/str_extensions"
@@ -20,29 +20,32 @@ required-features = ["no_alloc", "full_format"]
 [dev-dependencies]
 
 [dependencies]
-# The branch, until the no_std work there is on main. The lending API and the public word
-# sink both come from it.
-word_bounds = { git = "https://github.com/orgrinrt/word_bounds.git", branch = "dev", version = "0.0.2", default-features = false }
-# Only under `no_alloc`, where it supplies the lending contract `write_case` is written
-# against. notko is not on crates.io yet, so this is a git dependency, and a crate carrying
-# `no_alloc` cannot be published until it is.
+# The branch, until the no_std work there is on main. The segmentation the case conversions
+# run on, and the word sink `write_case` writes through. Only where something segments:
+# the slug and the edit distance take nothing of it, and word_bounds links alloc.
+word_bounds = { git = "https://github.com/orgrinrt/word_bounds.git", branch = "dev", version = "0.0.2", default-features = false, optional = true }
+# The lending contract, `Outcome` and `Maybe`, under `no_alloc`, `slug` and `edit_distance`.
+# notko is not on crates.io yet, so this is a git dependency, and a crate carrying one of
+# those cannot be published until it is.
 notko = { git = "https://github.com/orgrinrt/notko.git", branch = "dev", version = "0.0.1", optional = true, default-features = false }
 
 [features]
 default = ["full_format", "full_building", "full_type_coercion", "use_regex"]
+# Word segmentation, which every case conversion needs. Turned on by them, not by hand.
+words = ["dep:word_bounds"]
 # options
-use_fancy_regex = ["word_bounds/use_fancy_regex"]
-use_regex = ["word_bounds/use_regex"]
-optimize_for_memory = ["word_bounds/optimize_for_memory"]
-optimize_for_cpu = ["word_bounds/optimize_for_cpu"]
+use_fancy_regex = ["words", "word_bounds/use_fancy_regex"]
+use_regex = ["words", "word_bounds/use_regex"]
+optimize_for_memory = ["word_bounds?/optimize_for_memory"]
+optimize_for_cpu = ["word_bounds?/optimize_for_cpu"]
 # format/case
 full_format = ["to_snake_case", "to_camel_case", "to_pascal_case", "to_kebab_case", "to_human_readable", "to_title_case"]
-to_snake_case = []
-to_camel_case = []
-to_pascal_case = []
-to_kebab_case = []
-to_human_readable = []
-to_title_case = []
+to_snake_case = ["words"]
+to_camel_case = ["words"]
+to_pascal_case = ["words"]
+to_kebab_case = ["words"]
+to_human_readable = ["words"]
+to_title_case = ["words"]
 # building
 # `join` used to gate a method that did what `append` does. It gates the separator form
 # now, which is what the name means on a slice. `concat` had no flag of its own and now has
@@ -59,12 +62,19 @@ as_cow = []
 into_arc = []
 to_arc = []
 # allocation
-# `no_std` swaps std for alloc throughout, here and in word_bounds. Every method this
-# crate has returns something owned, so alloc is what it needs; std is what it happened
-# to be written against.
-no_std = ["word_bounds/no_std"]
+# The crate is `no_std` whatever is on; `no_std` carries that to word_bounds, which takes std
+# for its regex backends otherwise. The methods that return something owned take alloc; the
+# slug and the edit distance need neither, and with only those on nothing links either.
+no_std = ["word_bounds?/no_std"]
 # `no_alloc` adds `write_case`, which writes the converted text into storage the caller
 # lends. It does not take the allocating conversions away.
-no_alloc = ["no_std", "dep:notko", "word_bounds/no_alloc"]
+no_alloc = ["no_std", "words", "dep:notko", "word_bounds/no_alloc"]
+# text
+# A slug, written into storage the caller lends, over the separated cases. Neither std nor
+# alloc, and no segmentation: a slug splits on anything that is not a letter or a digit.
+slug = ["dep:notko"]
+# The edit distance with adjacent transpositions, in rows the caller lends. Neither std nor
+# alloc.
+edit_distance = ["dep:notko"]
 # misc
-benchmark = ["word_bounds/benchmark", "optimize_for_cpu"]
+benchmark = ["words", "word_bounds/benchmark", "optimize_for_cpu"]

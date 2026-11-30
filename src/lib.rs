@@ -1,5 +1,7 @@
 #![doc = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/", "README.md"))]
-#![cfg_attr(feature = "no_std", no_std)]
+// `no_std` always: nothing here needs std, and what needs `alloc` names it below. The
+// `no_std` feature only carries the same to word_bounds, whose regex backends do need std.
+#![no_std]
 
 // A refusal for `no_std` with a regex backend lived here and could never fire: cargo builds
 // dependencies first, so word_bounds refuses while this crate has not been compiled at all.
@@ -11,9 +13,21 @@
 // `--no-default-features --features no_std,<the rest>`.
 
 // `alloc` rather than `std`, in both configurations. It is a sysroot crate, so naming it
-// here costs a std build nothing and is what lets one set of paths serve both. Every
-// method this crate has returns something owned, so `alloc` is what it needs and `std` is
-// what it happened to be written against.
+// here costs a std build nothing and is what lets one set of paths serve both. The methods
+// that return something owned need `alloc` and `std` is what they happened to be written
+// against. Only where one of them is on: the slug and the edit distance use neither, and a
+// build of only those cannot reach `alloc`, which is what makes their no-alloc a fact of the
+// build rather than a promise.
+#[cfg(any(
+    feature = "words",
+    feature = "append",
+    feature = "prepend",
+    feature = "concat",
+    feature = "join",
+    feature = "as_cow",
+    feature = "into_arc",
+    feature = "to_arc"
+))]
 extern crate alloc;
 
 #[cfg(all(feature = "optimize_for_memory", feature = "optimize_for_cpu"))]
@@ -41,18 +55,33 @@ pub(crate) mod cases;
 #[doc(hidden)]
 pub(crate) mod type_coercion;
 
+/// The cases, as types, which every conversion and the slug read.
+#[cfg(any(feature = "words", feature = "slug"))]
+pub mod casing;
+
 /// Case conversion into storage the caller lends.
 ///
 /// Behind `no_alloc`, which is what supplies the lending contract it is written against.
 #[cfg(feature = "no_alloc")]
 pub mod lending;
 
-// The lending API answers in notko's types, so they are re-exported here. Without this a
+/// A slug, written into storage the caller lends. Behind `slug`.
+#[cfg(feature = "slug")]
+pub mod slug;
+
+/// The edit distance with adjacent transpositions, in rows the caller lends. Behind
+/// `edit_distance`.
+#[cfg(feature = "edit_distance")]
+pub mod distance;
+
+// The lending APIs answer in notko's types, so they are re-exported here. Without this a
 // consumer has to take a direct dependency on notko in order to name what this crate
 // handed it, which is a dependency it did not choose and would have to keep in step.
-#[cfg(feature = "no_alloc")]
+#[cfg(any(feature = "no_alloc", feature = "slug", feature = "edit_distance"))]
 pub use notko::lend::{Exhausted, Lend};
-#[cfg(feature = "no_alloc")]
+#[cfg(any(feature = "slug", feature = "edit_distance"))]
+pub use notko::maybe::Maybe;
+#[cfg(any(feature = "no_alloc", feature = "slug", feature = "edit_distance"))]
 pub use notko::outcome::Outcome;
 
 /// Everything the enabled features provide.
@@ -90,6 +119,7 @@ pub mod prelude {
 ///
 /// The implementations used to be vendored here. They are one crate now, so a fix to the
 /// segmentation rules lands in one place rather than two.
+#[cfg(feature = "words")]
 pub mod resolver {
     pub use word_bounds::resolver::WordBoundResolver;
 

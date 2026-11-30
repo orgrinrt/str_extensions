@@ -9,57 +9,17 @@
 //! That is what [`word_bounds::sink::WordSink`] is for. The walk is word_bounds', the sink
 //! is here, and the output is whatever storage was handed over.
 
+use core::marker::PhantomData;
+
 use notko::lend::{Exhausted, Lend};
 use notko::outcome::Outcome;
 use word_bounds::impls::charwalk::walk;
 use word_bounds::rules::DefaultRules;
 use word_bounds::sink::{is_cased, WordSink, FINAL_SIGMA, NON_FINAL_SIGMA};
 
-/// Which case to write.
-///
-/// The same six the allocating [`CaseConversions`](crate::cases::CaseConversions) trait
-/// offers, named rather than one function each, because the only thing that differs between
-/// them is a separator and whether a word's first letter is capitalised.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Case {
-    /// `this_is_an_example`
-    Snake,
-    /// `thisIsAnExample`
-    Camel,
-    /// `ThisIsAnExample`
-    Pascal,
-    /// `this-is-an-example`
-    Kebab,
-    /// `this is an example`
-    HumanReadable,
-    /// `This Is An Example`
-    Title,
-}
+use crate::casing::Casing;
 
-impl Case {
-    /// What goes between two words, if anything.
-    const fn separator(self) -> Option<char> {
-        match self {
-            Self::Snake => Some('_'),
-            Self::Kebab => Some('-'),
-            Self::HumanReadable | Self::Title => Some(' '),
-            Self::Camel | Self::Pascal => None,
-        }
-    }
-
-    /// Whether the word at `index` starts with a capital.
-    const fn capitalises(self, index: usize) -> bool {
-        match self {
-            Self::Pascal | Self::Title => true,
-            // The leading word stays lower case, which is the only thing separating camel
-            // from pascal.
-            Self::Camel => index > 0,
-            Self::Snake | Self::Kebab | Self::HumanReadable => false,
-        }
-    }
-}
-
-/// Writes `input` into `out`, converted to `case`.
+/// Writes `input` into `out`, converted to the case `C`.
 ///
 /// Returns the converted text as a `&str` borrowed from `out`, so nothing is copied a
 /// second time to read it back.
@@ -72,44 +32,44 @@ impl Case {
 /// a reference to one.
 ///
 /// ```
-/// use str_extensions::lending::{write_case, Case};
+/// use str_extensions::casing::Snake;
+/// use str_extensions::lending::write_case;
 ///
 /// let mut out = [0u8; 64];
 ///
-/// assert_eq!(write_case("someHTTPRequest_id", Case::Snake, &mut out).unwrap(), "some_http_request_id");
+/// assert_eq!(write_case::<Snake, _>("someHTTPRequest_id", &mut out).unwrap(), "some_http_request_id");
 /// ```
 ///
 /// Every case, over one input:
 ///
 /// ```
-/// use str_extensions::lending::{write_case, Case};
+/// use str_extensions::casing::{Camel, HumanReadable, Kebab, Pascal, Snake, Title};
+/// use str_extensions::lending::write_case;
 ///
 /// let mut out = [0u8; 64];
-/// for (case, expected) in [
-///     (Case::Snake, "some_http_request"),
-///     (Case::Camel, "someHttpRequest"),
-///     (Case::Pascal, "SomeHttpRequest"),
-///     (Case::Kebab, "some-http-request"),
-///     (Case::HumanReadable, "some http request"),
-///     (Case::Title, "Some Http Request"),
-/// ] {
-///     assert_eq!(write_case("someHTTPRequest", case, &mut out).unwrap(), expected);
-/// }
+/// assert_eq!(write_case::<Snake, _>("someHTTPRequest", &mut out).unwrap(), "some_http_request");
+/// assert_eq!(write_case::<Camel, _>("someHTTPRequest", &mut out).unwrap(), "someHttpRequest");
+/// assert_eq!(write_case::<Pascal, _>("someHTTPRequest", &mut out).unwrap(), "SomeHttpRequest");
+/// assert_eq!(write_case::<Kebab, _>("someHTTPRequest", &mut out).unwrap(), "some-http-request");
+/// assert_eq!(write_case::<HumanReadable, _>("someHTTPRequest", &mut out).unwrap(), "some http request");
+/// assert_eq!(write_case::<Title, _>("someHTTPRequest", &mut out).unwrap(), "Some Http Request");
 /// ```
 ///
 /// A lend too small says so rather than handing back a short answer:
 ///
 /// ```
-/// use str_extensions::lending::{write_case, Case};
+/// use str_extensions::casing::Snake;
+/// use str_extensions::lending::write_case;
 ///
 /// let mut out = [0u8; 4];
-/// let refused = write_case("someHTTPRequest", Case::Snake, &mut out).unwrap_err();
+/// let refused = write_case::<Snake, _>("someHTTPRequest", &mut out).unwrap_err();
 ///
 /// assert_eq!(refused.had, 4);
 /// assert!(refused.wanted > refused.had);
 /// ```
-pub fn write_case<'a, L>(input: &str, case: Case, out: &'a mut L) -> Outcome<&'a str, Exhausted>
+pub fn write_case<'a, C, L>(input: &str, out: &'a mut L) -> Outcome<&'a str, Exhausted>
 where
+    C: Casing,
     L: Lend<u8> + ?Sized,
 {
     // The slice directly rather than notko's `Fill`, because a word that turns out to carry
@@ -117,10 +77,10 @@ where
     // started. `Fill` is the append half of the lending protocol and says so; something
     // that rewrites what it wrote takes the slice, which is what this does.
     let slots = out.lend();
-    let mut sink = CaseSink {
+    let mut sink: CaseSink<'_, C> = CaseSink {
         slots,
         used: 0,
-        case,
+        case: PhantomData,
         words: 0,
         word_start: 0,
         word_has_alphanumeric: false,
@@ -155,10 +115,10 @@ where
 }
 
 /// A sink that writes the converted text as the walk produces words.
-struct CaseSink<'a> {
+struct CaseSink<'a, C: Casing> {
     slots: &'a mut [u8],
     used: usize,
-    case: Case,
+    case: PhantomData<C>,
     /// How many words have been committed, which decides the separator and the capital.
     words: usize,
     /// Where in `slots` the word being built starts, so it can be dropped whole.
@@ -184,7 +144,7 @@ struct CaseSink<'a> {
     last_cased: Option<char>,
 }
 
-impl CaseSink<'_> {
+impl<C: Casing> CaseSink<'_, C> {
     /// Writes one character's UTF-8, refusing if it does not fit.
     fn write(&mut self, c: char) -> Result<(), Exhausted> {
         let mut buf = [0u8; 4];
@@ -221,7 +181,7 @@ impl CaseSink<'_> {
         // and lowercases to `i` plus a combining dot, whose uppercase is `I` plus that dot;
         // `ẞ` uppercases to itself and goes through `ß` to `SS`. Turkish and German, and
         // both came out wrong.
-        if self.used == self.word_start && self.case.capitalises(self.words) {
+        if self.used == self.word_start && C::capitalises(self.words) {
             let mut lowered = c.to_lowercase();
             if let Some(first) = lowered.next() {
                 for upper in first.to_uppercase() {
@@ -247,7 +207,7 @@ impl CaseSink<'_> {
     }
 }
 
-impl WordSink for CaseSink<'_> {
+impl<C: Casing> WordSink for CaseSink<'_, C> {
     type Err = Exhausted;
 
     fn push_char(&mut self, c: char) -> Result<(), Self::Err> {
@@ -257,7 +217,7 @@ impl WordSink for CaseSink<'_> {
         // The separator goes in before the first character of a word that is not the
         // first, which is where it belongs and is why it cannot be appended after each.
         if self.held.is_none() && self.used == self.word_start && self.words > 0 {
-            if let Some(separator) = self.case.separator() {
+            if let Some(separator) = C::SEPARATOR {
                 self.write(separator)?;
                 // The separator is not part of the word, so the word starts after it and a
                 // dropped word does not take it with it.
@@ -298,7 +258,7 @@ impl WordSink for CaseSink<'_> {
             // which is why `word_start` moved past the separator when it went in.
             self.used = self.word_start;
             if self.words > 0 {
-                if let Some(separator) = self.case.separator() {
+                if let Some(separator) = C::SEPARATOR {
                     self.used -= separator.len_utf8();
                     self.word_start = self.used;
                 }

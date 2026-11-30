@@ -221,7 +221,7 @@ fn the_lending_conversion_is_absent_without_no_alloc() {
         "write_case_absent",
         "full_format",
         r#"    let mut out = [0u8; 8];
-    let _ = str_extensions::lending::write_case("a", str_extensions::lending::Case::Snake, &mut out);"#,
+    let _ = str_extensions::lending::write_case::<str_extensions::casing::Snake, _>("a", &mut out);"#,
     );
     assert!(
         !ok,
@@ -242,7 +242,7 @@ fn the_lending_conversion_is_present_with_no_alloc() {
         "no_alloc",
         r#"    let mut out = [0u8; 32];
     assert_eq!(
-        str_extensions::lending::write_case("aB", str_extensions::lending::Case::Snake, &mut out).unwrap(),
+        str_extensions::lending::write_case::<str_extensions::casing::Snake, _>("aB", &mut out).unwrap(),
         "a_b",
     );"#,
     );
@@ -500,4 +500,171 @@ fn the_doc_suite_actually_runs_something() {
         ran >= 3,
         "the doc suite ran {ran} doctests, where it has at least 3"
     );
+}
+
+/// The selection that carries the slug and the edit distance and nothing else.
+const TEXT_ONLY: &str = "no_std,slug,edit_distance";
+
+#[test]
+fn the_slug_and_the_edit_distance_build_with_neither_std_nor_alloc() {
+    // The crate is `no_std` whatever is on, and under each of these declares no `alloc`, so a
+    // path through either would not resolve: the build is the proof, not a reading of the
+    // source. With or without the `no_std` feature, which only reaches word_bounds.
+    for selection in [TEXT_ONLY, "no_std,slug", "no_std,edit_distance", "slug", "edit_distance"] {
+        let (ok, err) = check(selection);
+        assert!(ok, "{selection} builds:\n{err}");
+    }
+}
+
+#[test]
+fn the_slug_and_the_edit_distance_take_nothing_that_links_alloc() {
+    // The other half of the proof: the dependencies. word_bounds links alloc, so it must not
+    // be in the graph, and notko is the one crate that is.
+    let output = Command::new(env!("CARGO"))
+        .args([
+            "tree",
+            "--quiet",
+            "--edges",
+            "normal",
+            "--prefix",
+            "none",
+            "--format",
+            "{p}",
+            "--no-default-features",
+            "--features",
+            TEXT_ONLY,
+        ])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("cargo runs");
+    let tree = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "cargo tree runs:\n{}", String::from_utf8_lossy(&output.stderr));
+
+    let crates: Vec<&str> = tree
+        .lines()
+        .filter_map(|line| line.split_whitespace().next())
+        .collect();
+    assert!(crates.contains(&"str_extensions"), "the tree names this crate:\n{tree}");
+    assert!(crates.contains(&"notko"), "and notko:\n{tree}");
+    assert!(
+        crates.iter().all(|c| *c == "str_extensions" || *c == "notko"),
+        "and nothing else:\n{tree}"
+    );
+}
+
+#[test]
+fn the_slug_and_the_edit_distance_are_absent_without_their_flags() {
+    let (ok, err) = consumer_compiles(
+        "slug_absent",
+        "edit_distance",
+        r#"    let _ = str_extensions::slug::NoTable;"#,
+    );
+    assert!(!ok, "`slug` is absent when its flag is off");
+    assert!(err.contains("slug"), "the error names it:\n{err}");
+
+    let (ok, err) = consumer_compiles(
+        "distance_absent",
+        "slug",
+        r#"    let _ = str_extensions::distance::rows_for(1);"#,
+    );
+    assert!(!ok, "`distance` is absent when `edit_distance` is off");
+    assert!(err.contains("distance"), "the error names it:\n{err}");
+}
+
+#[test]
+fn the_slug_and_the_edit_distance_are_present_with_their_flags() {
+    // The control for the test above.
+    let (ok, err) = consumer_compiles(
+        "slug_and_distance_present",
+        TEXT_ONLY,
+        r#"    let id = str_extensions::slug::Slug::<str_extensions::casing::Snake, _>::new(
+        str_extensions::slug::NoTable,
+        16,
+        str_extensions::Maybe::Isnt,
+    )
+    .unwrap();
+    let mut out = [0u8; 16];
+    assert_eq!(id.write("A b", &mut out).unwrap(), "a_b");
+    let mut rows = [0usize; str_extensions::distance::rows_for(1)];
+    assert!(str_extensions::distance::within("ab", "ba", 1, &mut rows).unwrap() == str_extensions::Maybe::Is(1));"#,
+    );
+    assert!(ok, "both are present at {TEXT_ONLY}:\n{err}");
+}
+
+#[test]
+fn the_slug_and_distance_suites_actually_run() {
+    // Both suites are behind their features, so under any other selection they report
+    // `running 0 tests`, which is what a suite that stopped compiling reports too.
+    for (suite, least) in [("slug", 19), ("distance", 10)] {
+        let output = Command::new(env!("CARGO"))
+            .args(["test", "--test", suite, "--no-default-features", "--features", TEXT_ONLY])
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .env(
+                "CARGO_TARGET_DIR",
+                concat!(env!("CARGO_MANIFEST_DIR"), "/target/feature-matrix"),
+            )
+            .output()
+            .expect("cargo runs");
+        let report = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "the {suite} suite passes:\n{report}");
+        let ran: usize = report
+            .lines()
+            .find_map(|line| line.strip_prefix("test result: ok. "))
+            .and_then(|rest| rest.split(' ').next())
+            .and_then(|count| count.parse().ok())
+            .expect("the suite reported a result line");
+        assert!(ran >= least, "the {suite} suite ran {ran} cases, where it has at least {least}");
+    }
+}
+
+/// A consumer defining its own case with `separator` and building a slug over it.
+fn own_case_slug(name: &str, separator: &str) -> (bool, String) {
+    consumer_compiles(
+        name,
+        "slug",
+        &format!(
+            r#"    struct Own;
+    impl str_extensions::casing::Casing for Own {{
+        const SEPARATOR: Option<char> = {separator};
+        const CAPITALISES_FIRST: bool = false;
+        const CAPITALISES_REST: bool = false;
+    }}
+    impl str_extensions::casing::Separated for Own {{}}
+    let slug = str_extensions::slug::Slug::<Own, _>::new(
+        str_extensions::slug::NoTable,
+        16,
+        str_extensions::Maybe::Isnt,
+    )
+    .unwrap();
+    let mut out = [0u8; 16];
+    let _ = slug.write("a b", &mut out);"#
+        ),
+    )
+}
+
+#[test]
+fn a_slug_over_a_case_that_cannot_separate_it_does_not_build() {
+    // A letter separates nothing, a separator outside ASCII is not one byte, and a case with
+    // none has nothing to put between words. Settled by the type, so refused by the build.
+    for (name, separator) in [
+        ("own_case_letter", "Some('x')"),
+        ("own_case_digit", "Some('7')"),
+        ("own_case_wide", "Some('·')"),
+        ("own_case_none", "None"),
+    ] {
+        let (ok, err) = own_case_slug(name, separator);
+        assert!(!ok, "a slug over a case separated by {separator} must not build");
+        assert!(
+            err.contains("a slug's case separates its words"),
+            "the refusal says why:\n{err}"
+        );
+    }
+}
+
+#[test]
+fn a_slug_over_a_case_of_its_callers_own_builds() {
+    // The control: the refusal above is about the separator, not about a case the crate
+    // did not write.
+    let (ok, err) = own_case_slug("own_case_dot", "Some('.')");
+    assert!(ok, "a case separated by a dot is a slug's case:\n{err}");
 }
